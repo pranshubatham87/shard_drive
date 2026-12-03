@@ -1,0 +1,136 @@
+groups:
+  - name: sharddrive.api
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API error rate above 5%"
+          description: "{{ $value | humanizePercentage }} of requests are returning 5xx."
+
+      - alert: HighP99Latency
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le, handler)
+          ) > 2.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "P99 latency above 2s on {{ $labels.handler }}"
+          description: "99th percentile latency is {{ $value }}s."
+
+      - alert: RateLimitBurst
+        expr: |
+          sum(rate(http_requests_total{status="429"}[1m])) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Rate-limit rejections are high"
+          description: "More than 10 requests/min are being rate-limited."
+
+  - name: sharddrive.uploads
+    rules:
+      - alert: NoUploadsCompleted
+        expr: |
+          sum(rate(sharddrive_uploads_completed_total[15m])) == 0
+          and sum(rate(sharddrive_uploads_initiated_total{outcome="ok"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uploads are being initiated but none are completing"
+          description: "Check storage nodes and DB connectivity."
+
+      - alert: QuotaExhaustion
+        expr: |
+          sum(rate(sharddrive_uploads_initiated_total{outcome="quota_exceeded"}[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many users hitting quota limit"
+          description: "{{ $value }} quota-exceeded errors/min — consider raising limits."
+
+  - name: sharddrive.storage
+    rules:
+      - alert: StorageNodeErrors
+        expr: |
+          sum(rate(sharddrive_storage_node_errors_total[5m])) by (node) > 1
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Storage node {{ $labels.node }} is erroring"
+          description: "{{ $value }} errors/min on node {{ $labels.node }}."
+
+      - alert: SlowReplication
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(sharddrive_chunk_replication_seconds_bucket[5m])) by (le)
+          ) > 5.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Chunk replication P95 above 5s"
+          description: "P95 replication latency is {{ $value }}s."
+
+  - name: sharddrive.auth
+    rules:
+      - alert: AuthFailureBurst
+        expr: |
+          sum(rate(sharddrive_auth_failures_total[5m])) by (reason) > 20
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High auth failure rate ({{ $labels.reason }})"
+          description: "{{ $value }} failures/min — possible brute-force attempt."
+
+      - alert: TokenReuseDetected
+        expr: |
+          sum(rate(sharddrive_auth_failures_total{reason="token_reuse"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Refresh token reuse detected — possible token theft"
+          description: "All sessions for affected user have been revoked."
+
+  - name: sharddrive.infrastructure
+    rules:
+      - alert: PostgresConnectionPoolSaturation
+        expr: |
+          pg_stat_activity_count{datname="sharddrive"} > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL connection count is high"
+          description: "{{ $value }} connections open — pool may be exhausted."
+
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is down"
+          description: "Rate limiting and session operations will be affected."
+
+      - alert: KafkaConsumerLag
+        expr: |
+          kafka_consumer_group_lag{group="outbox-publisher"} > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox publisher Kafka lag is high"
+          description: "{{ $value }} messages unprocessed — file-completed events may be delayed."

@@ -1,0 +1,75 @@
+# Production overlay.
+#
+# Usage:
+#   podman compose -f compose.yml -f compose.prod.yml up -d
+#
+# Required environment variables (set in the shell or a .env.prod file):
+#   SECRET_KEY             — HS256 signing key, min 32 random bytes
+#   STORAGE_NODE_SECRET    — shared secret for storage-node auth
+#   POSTGRES_PASSWORD      — overrides the dev default
+#   GF_SECURITY_ADMIN_PASSWORD — Grafana admin password
+
+services:
+  api:
+    environment:
+      - ENVIRONMENT=production
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
+      - STORAGE_NODE_SECRET=${STORAGE_NODE_SECRET:?STORAGE_NODE_SECRET must be set}
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/sharddrive
+    restart: always
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1G
+
+  frontend:
+    restart: always
+
+  replication-worker:
+    environment:
+      - ENVIRONMENT=production
+      - SECRET_KEY=${SECRET_KEY}
+      - STORAGE_NODE_SECRET=${STORAGE_NODE_SECRET}
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:${POSTGRES_PASSWORD}@postgres:5432/sharddrive
+    restart: always
+
+  outbox-worker:
+    environment:
+      - ENVIRONMENT=production
+      - SECRET_KEY=${SECRET_KEY}
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:${POSTGRES_PASSWORD}@postgres:5432/sharddrive
+    restart: always
+
+  health-worker:
+    environment:
+      - ENVIRONMENT=production
+      - SECRET_KEY=${SECRET_KEY}
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:${POSTGRES_PASSWORD}@postgres:5432/sharddrive
+    restart: always
+
+  storage-node-1:
+    environment:
+      - STORAGE_NODE_SECRET=${STORAGE_NODE_SECRET}
+    restart: always
+
+  storage-node-2:
+    environment:
+      - STORAGE_NODE_SECRET=${STORAGE_NODE_SECRET}
+    restart: always
+
+  storage-node-3:
+    environment:
+      - STORAGE_NODE_SECRET=${STORAGE_NODE_SECRET}
+    restart: always
+
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    restart: always
+
+  grafana:
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:?GF_SECURITY_ADMIN_PASSWORD must be set}
+    restart: always

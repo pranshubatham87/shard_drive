@@ -1,0 +1,39 @@
+# Development and test artifacts
+.env
+.env.*
+!.env.example
+*.pyc
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Test suite — not needed in runtime image
+tests/
+
+# Version control
+.git/
+.gitignore
+
+# Documentation
+*.md
+docs/
+
+# Local tooling
+.vscode/
+.idea/
+*.iml
+
+# Docker context — prevents recursive context
+docker-compose*.yml
+Dockerfile*
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+
+# OS artefacts
+.DS_Store
+Thumbs.db

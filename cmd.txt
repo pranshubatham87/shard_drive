@@ -1,0 +1,211 @@
+====================================================
+  SHARDDRIVE — PODMAN COMMANDS REFERENCE
+====================================================
+
+All commands assume you are in:  e:\unkown_project_claude
+Run PowerShell as normal user (no admin needed).
+
+----------------------------------------------------
+ 0. ONE-TIME SETUP (first time only)
+----------------------------------------------------
+
+# Add podman-compose to PATH (run once per session, or add to your PowerShell profile)
+$env:PATH += ";C:\Users\prayansu\AppData\Roaming\Python\Python315\Scripts"
+
+# Start the Podman virtual machine (WSL-based, must run before anything else)
+podman machine start
+
+# Verify Podman is working
+podman version
+podman ps
+
+----------------------------------------------------
+ 1. START THE APPLICATION
+----------------------------------------------------
+
+# Start everything (first run — builds images and pulls from registry)
+podman-compose -f compose.yml up -d --build
+
+# Start without rebuilding (faster, use after first run)
+podman-compose -f compose.yml up -d
+
+# Start only specific services
+podman-compose -f compose.yml up -d postgres redis
+podman-compose -f compose.yml up -d api frontend
+
+----------------------------------------------------
+ 2. STOP THE APPLICATION
+----------------------------------------------------
+
+# Stop all containers (data is preserved in volumes)
+podman-compose -f compose.yml down
+
+# Stop and DELETE all volumes/data (full reset — loses the database!)
+podman-compose -f compose.yml down -v
+
+----------------------------------------------------
+ 3. REBUILD AFTER CODE CHANGES
+----------------------------------------------------
+
+# Rebuild a single service image (e.g. after editing backend Python code)
+podman-compose -f compose.yml build api
+
+# Rebuild frontend after editing frontend/src/**
+podman-compose -f compose.yml build frontend
+
+# Rebuild then restart a container
+podman-compose -f compose.yml build api
+podman stop unkown_project_claude_api_1
+podman rm   unkown_project_claude_api_1
+podman-compose -f compose.yml up -d api
+
+# Same for frontend
+podman-compose -f compose.yml build frontend
+podman stop unkown_project_claude_frontend_1
+podman rm   unkown_project_claude_frontend_1
+podman-compose -f compose.yml up -d frontend
+
+----------------------------------------------------
+ 4. VIEW LOGS
+----------------------------------------------------
+
+# Live logs for all services
+podman-compose -f compose.yml logs -f
+
+# Live logs for a specific service
+podman-compose -f compose.yml logs -f api
+podman-compose -f compose.yml logs -f frontend
+podman-compose -f compose.yml logs -f postgres
+
+# Last 50 lines from API (no follow)
+podman logs unkown_project_claude_api_1 --tail 50
+
+# Last 50 lines from frontend nginx
+podman logs unkown_project_claude_frontend_1 --tail 50
+
+# All container names (to use with podman logs)
+podman ps --format "{{.Names}}"
+
+----------------------------------------------------
+ 5. CONTAINER STATUS
+----------------------------------------------------
+
+# Show all running containers with ports
+podman ps
+
+# Show all containers (including stopped ones)
+podman ps -a
+
+# Inspect a container's details
+podman inspect unkown_project_claude_api_1
+
+----------------------------------------------------
+ 6. EXEC INTO A CONTAINER (open a shell)
+----------------------------------------------------
+
+# Open shell in API container
+podman exec -it unkown_project_claude_api_1 bash
+
+# Open shell in postgres container
+podman exec -it unkown_project_claude_postgres_1 bash
+
+# Run psql directly
+podman exec -it unkown_project_claude_postgres_1 psql -U sharddrive -d sharddrive
+
+----------------------------------------------------
+ 7. DATABASE
+----------------------------------------------------
+
+# Run Alembic migrations manually
+podman run --rm --network unkown_project_claude_default ^
+  -e DATABASE_URL=postgresql+asyncpg://sharddrive:sharddrive@postgres:5432/sharddrive ^
+  localhost/unkown_project_claude_api:latest ^
+  alembic upgrade head
+
+# Check migration status
+podman exec unkown_project_claude_api_1 alembic current
+
+----------------------------------------------------
+ 8. REGISTER A NEW USER (via API)
+----------------------------------------------------
+
+# PowerShell — register admin
+$body = '{"email":"admin@example.com","username":"admin","password":"Admin1234!"}'
+Invoke-WebRequest -Uri "http://localhost:8000/api/v1/auth/register" `
+  -Method POST -ContentType "application/json" -Body $body
+
+# PowerShell — login and get token
+$body = '{"email":"admin@example.com","password":"Admin1234!"}'
+Invoke-WebRequest -Uri "http://localhost:8000/api/v1/auth/login" `
+  -Method POST -ContentType "application/json" -Body $body
+
+----------------------------------------------------
+ 9. HEALTH CHECKS
+----------------------------------------------------
+
+# API health
+Invoke-WebRequest -Uri "http://localhost:8000/health/ready"
+
+# Frontend
+Invoke-WebRequest -Uri "http://localhost:5173"
+
+# API docs (Swagger UI)
+# Open in browser: http://localhost:8000/docs
+
+----------------------------------------------------
+ 10. IMAGES AND VOLUMES
+----------------------------------------------------
+
+# List all Podman images
+podman images
+
+# Remove unused images (free disk space)
+podman image prune
+
+# List volumes
+podman volume ls
+
+# Remove a specific volume (WARNING: loses data)
+podman volume rm unkown_project_claude_postgres_data
+
+----------------------------------------------------
+ 11. FULL RESET (nuclear option)
+----------------------------------------------------
+
+podman-compose -f compose.yml down -v
+podman system prune -a --volumes
+podman-compose -f compose.yml up -d --build
+
+----------------------------------------------------
+ APP URLS
+----------------------------------------------------
+
+  Frontend (Vue SPA):  http://localhost:5173
+  API (FastAPI):       http://localhost:8000
+  API Swagger docs:    http://localhost:8000/docs
+  API health:          http://localhost:8000/health/ready
+
+----------------------------------------------------
+ DEFAULT CREDENTIALS
+----------------------------------------------------
+
+  Email:     admin@example.com
+  Password:  Admin1234!
+
+  (registered via API; re-register if you wiped the DB)
+
+----------------------------------------------------
+ SERVICE PORT MAP
+----------------------------------------------------
+
+  frontend     → localhost:5173  (nginx, Vue SPA + /api proxy)
+  api          → localhost:8000  (FastAPI)
+  postgres     → localhost:5432
+  redis        → localhost:6379
+  kafka        → localhost:9092
+  zookeeper    → localhost:2181
+  storage-node-1 → localhost:7001
+  storage-node-2 → localhost:7002
+  storage-node-3 → localhost:7003
+
+====================================================

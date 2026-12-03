@@ -1,0 +1,27 @@
+# Development overrides — applied automatically by `podman compose up`.
+# Adds the source-code volume mount for hot-reload.  NOT for production.
+
+services:
+  api:
+    volumes:
+      - ./backend/app:/app/app
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --reload
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Containerfile
+      target: dev
+    command: ["npm", "run", "dev", "--", "--host"]
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public

@@ -1,0 +1,47 @@
+# ── Build stage ────────────────────────────────────────────────────────────────
+# Install Python dependencies into an isolated prefix so they can be copied
+# cleanly to the runtime image without build toolchain leftovers.
+FROM python:3.12-slim AS builder
+
+WORKDIR /build
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq-dev gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+
+# ── Runtime stage ───────────────────────────────────────────────────────────────
+FROM python:3.12-slim AS runtime
+
+# Runtime-only native deps (libpq5 for asyncpg, curl for healthcheck)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq5 curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Non-root user: uid/gid 1001 to avoid collision with common system accounts
+RUN groupadd -r -g 1001 sharddrive \
+    && useradd -r -u 1001 -g sharddrive -d /app -s /sbin/nologin sharddrive
+
+# Copy installed packages from builder
+COPY --from=builder /install /usr/local
+
+WORKDIR /app
+
+# Copy only the files the application needs at runtime
+COPY --chown=sharddrive:sharddrive app/        ./app/
+COPY --chown=sharddrive:sharddrive alembic/    ./alembic/
+COPY --chown=sharddrive:sharddrive alembic.ini .
+
+USER sharddrive
+
+EXPOSE 8000
+
+# Single worker by default; override via CMD or UVICORN_WORKERS env var in k8s
+CMD ["uvicorn", "app.main:app", \
+     "--host", "0.0.0.0", \
+     "--port", "8000", \
+     "--workers", "1", \
+     "--no-access-log"]

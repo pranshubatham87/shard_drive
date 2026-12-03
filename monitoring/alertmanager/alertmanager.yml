@@ -1,0 +1,54 @@
+global:
+  resolve_timeout: 5m
+  # Set SMTP credentials via environment variables injected at runtime:
+  # ALERTMANAGER_SMTP_FROM, ALERTMANAGER_SMTP_SMARTHOST, ALERTMANAGER_SMTP_AUTH_*
+  smtp_from: "${ALERTMANAGER_SMTP_FROM}"
+  smtp_smarthost: "${ALERTMANAGER_SMTP_SMARTHOST}"
+  smtp_auth_username: "${ALERTMANAGER_SMTP_AUTH_USERNAME}"
+  smtp_auth_password: "${ALERTMANAGER_SMTP_AUTH_PASSWORD}"
+
+route:
+  receiver: "ops-email"
+  group_by: ["alertname", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+  routes:
+    # Critical alerts page immediately with no grouping delay
+    - matchers:
+        - severity = "critical"
+      receiver: "ops-email"
+      group_wait: 10s
+      repeat_interval: 1h
+
+    # Token-reuse is a security event — notify immediately
+    - matchers:
+        - alertname = "TokenReuseDetected"
+      receiver: "security-email"
+      group_wait: 0s
+      repeat_interval: 30m
+
+receivers:
+  - name: "ops-email"
+    email_configs:
+      - to: "${ALERTMANAGER_OPS_EMAIL}"
+        send_resolved: true
+        headers:
+          subject: "[ShardDrive {{ .Status | toUpper }}] {{ .GroupLabels.alertname }}"
+
+  - name: "security-email"
+    email_configs:
+      - to: "${ALERTMANAGER_SECURITY_EMAIL}"
+        send_resolved: false
+        headers:
+          subject: "[ShardDrive SECURITY] {{ .GroupLabels.alertname }}"
+
+inhibit_rules:
+  # If the whole API is down, suppress individual endpoint alerts
+  - source_matchers:
+      - alertname = "HighErrorRate"
+      - severity = "critical"
+    target_matchers:
+      - severity = "warning"
+    equal: ["job"]

@@ -1,0 +1,305 @@
+# ShardDrive — Podman Compose
+#
+# Usage:
+#   podman compose up -d
+#   podman compose -f compose.yml -f compose.prod.yml up -d   # production
+#
+# Build contexts now live under backend/ and frontend/.
+# Containerfiles replace Dockerfiles (Podman convention).
+
+services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:sharddrive@postgres:5432/sharddrive
+      - REDIS_URL=redis://redis:6379/0
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - STORAGE_NODES=["http://storage-node-1:8001","http://storage-node-2:8001","http://storage-node-3:8001"]
+      - MINIO_ENDPOINT=minio:9000
+      - ENVIRONMENT=development
+      - CORS_ORIGINS=["http://localhost:3000","http://localhost:5173","http://localhost:8080"]
+    env_file:
+      - .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    # NOTE: no source-code volume mount here — image is the deployable artefact.
+    # For hot-reload during development use compose.override.yml.
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1G
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Containerfile
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  storage-node-1:
+    build:
+      context: ./backend
+      dockerfile: docker/storage_nodes/Containerfile
+    ports:
+      - "8001:8001"
+    environment:
+      - STORAGE_DIR=/data/chunks
+      - STORAGE_NODE_SECRET=dev-storage-secret
+    volumes:
+      - storage-node-1-data:/data/chunks
+    restart: unless-stopped
+
+  storage-node-2:
+    build:
+      context: ./backend
+      dockerfile: docker/storage_nodes/Containerfile
+    ports:
+      - "8002:8001"
+    environment:
+      - STORAGE_DIR=/data/chunks
+      - STORAGE_NODE_SECRET=dev-storage-secret
+    volumes:
+      - storage-node-2-data:/data/chunks
+    command: ["uvicorn", "node_server:app", "--host", "0.0.0.0", "--port", "8001"]
+    restart: unless-stopped
+
+  storage-node-3:
+    build:
+      context: ./backend
+      dockerfile: docker/storage_nodes/Containerfile
+    ports:
+      - "8003:8001"
+    environment:
+      - STORAGE_DIR=/data/chunks
+      - STORAGE_NODE_SECRET=dev-storage-secret
+    volumes:
+      - storage-node-3-data:/data/chunks
+    command: ["uvicorn", "node_server:app", "--host", "0.0.0.0", "--port", "8001"]
+    restart: unless-stopped
+
+  replication-worker:
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    command: ["python", "-m", "app.worker_main", "replication"]
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:sharddrive@postgres:5432/sharddrive
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - STORAGE_NODES=["http://storage-node-1:8001","http://storage-node-2:8001","http://storage-node-3:8001"]
+      - ENVIRONMENT=development
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+  outbox-worker:
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    command: ["python", "-m", "app.worker_main", "outbox"]
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:sharddrive@postgres:5432/sharddrive
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - ENVIRONMENT=development
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  health-worker:
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    command: ["python", "-m", "app.worker_main", "health"]
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:sharddrive@postgres:5432/sharddrive
+      - STORAGE_NODES=["http://storage-node-1:8001","http://storage-node-2:8001","http://storage-node-3:8001"]
+      - ENVIRONMENT=development
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://sharddrive:sharddrive@postgres:5432/sharddrive
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sharddrive
+      POSTGRES_PASSWORD: sharddrive
+      POSTGRES_DB: sharddrive
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sharddrive"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.7.1
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka:
+    image: confluentinc/cp-kafka:7.7.1
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+  # minio disabled — image pull requires internet access inside Podman VM
+  # minio:
+  #   image: quay.io/minio/minio:RELEASE.2024-11-07T00-52-20Z
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api
+      - frontend
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    environment:
+      DATA_SOURCE_NAME: "postgresql://sharddrive:sharddrive@postgres:5432/sharddrive?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.66.0
+    environment:
+      REDIS_ADDR: "redis://redis:6379"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+
+  grafana:
+    image: grafana/grafana:11.3.2
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+    depends_on:
+      - prometheus
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.63.0
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
+  grafana-data:
+  storage-node-1-data:
+  storage-node-2-data:
+  storage-node-3-data:

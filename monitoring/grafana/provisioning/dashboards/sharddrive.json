@@ -1,0 +1,167 @@
+{
+  "title": "ShardDrive Overview",
+  "uid": "sharddrive-overview",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "node",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(sharddrive_storage_node_errors_total, node)",
+        "refresh": 2,
+        "label": "Storage Node"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Request Rate (req/s)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total[1m]))",
+          "legendFormat": "total"
+        },
+        {
+          "expr": "sum(rate(http_requests_total{status=~\"5..\"}[1m]))",
+          "legendFormat": "5xx errors"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "API Latency P50 / P95 / P99 (s)",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 0, "w": 8, "h": 6 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p99"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Uploads / min",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 6 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(sharddrive_uploads_initiated_total{outcome=\"ok\"}[1m])) * 60",
+          "legendFormat": "initiated"
+        },
+        {
+          "expr": "sum(rate(sharddrive_uploads_completed_total[1m])) * 60",
+          "legendFormat": "completed"
+        },
+        {
+          "expr": "sum(rate(sharddrive_uploads_initiated_total{outcome=\"quota_exceeded\"}[1m])) * 60",
+          "legendFormat": "quota exceeded"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Active Uploads",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 6, "w": 4, "h": 4 },
+      "datasource": "Prometheus",
+      "targets": [
+        { "expr": "sharddrive_active_uploads", "legendFormat": "" }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Total Bytes Stored",
+      "type": "stat",
+      "gridPos": { "x": 4, "y": 6, "w": 4, "h": 4 },
+      "datasource": "Prometheus",
+      "options": { "unit": "bytes" },
+      "targets": [
+        { "expr": "sharddrive_bytes_stored_total", "legendFormat": "" }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Auth Failures / min",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 6, "w": 8, "h": 4 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(sharddrive_auth_failures_total[1m])) by (reason) * 60",
+          "legendFormat": "{{ reason }}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Storage Node Errors / min",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 6, "w": 8, "h": 4 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(sharddrive_storage_node_errors_total[1m])) by (node, operation) * 60",
+          "legendFormat": "{{ node }} / {{ operation }}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Chunk Replication P95 (s)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 10, "w": 8, "h": 5 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(sharddrive_chunk_replication_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Rate-Limited Requests / min",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 10, "w": 8, "h": 5 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total{status=\"429\"}[1m])) * 60",
+          "legendFormat": "429 rate-limited"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "DB Connection Pool (pg_stat_activity)",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 10, "w": 8, "h": 5 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "pg_stat_activity_count{datname=\"sharddrive\"}",
+          "legendFormat": "connections"
+        }
+      ]
+    }
+  ]
+}

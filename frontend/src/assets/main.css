@@ -1,0 +1,71 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap');
+
+/* ── Design tokens ── */
+:root {
+  --bg:          #f6f7f9;
+  --surface:     #ffffff;
+  --border:      #e2e5ea;
+  --fg:          #111827;
+  --fg-muted:    #6b7280;
+  --accent:      #4f6ef7;
+  --accent-glow: rgba(79, 110, 247, 0.08);
+  --shadow:      rgba(0, 0, 0, 0.06);
+  --danger:      #dc2626;
+  --danger-bg:   rgba(220, 38, 38, 0.06);
+  --input-bg:    #ffffff;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:          #0f1117;
+    --surface:     #1a1d27;
+    --border:      #2d3141;
+    --fg:          #e8eaf0;
+    --fg-muted:    #8892a4;
+    --accent:      #6b8aff;
+    --accent-glow: rgba(107, 138, 255, 0.12);
+    --shadow:      rgba(0, 0, 0, 0.3);
+    --danger:      #f87171;
+    --danger-bg:   rgba(248, 113, 113, 0.08);
+    --input-bg:    #232737;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg:          #0f1117;
+  --surface:     #1a1d27;
+  --border:      #2d3141;
+  --fg:          #e8eaf0;
+  --fg-muted:    #8892a4;
+  --accent:      #6b8aff;
+  --accent-glow: rgba(107, 138, 255, 0.12);
+  --shadow:      rgba(0, 0, 0, 0.3);
+  --danger:      #f87171;
+  --danger-bg:   rgba(248, 113, 113, 0.08);
+  --input-bg:    #232737;
+  color-scheme: dark;
+}
+
+/* ── Reset ── */
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  text-wrap: balance;
+}
+
+img { max-width: 100%; }
+
+a { color: var(--accent); }
