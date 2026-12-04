@@ -14,6 +14,8 @@ Usage:
 """
 import os
 import pytest
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from sqlalchemy.pool import NullPool
 
 
 def pytest_configure(config):
@@ -32,3 +34,41 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.get_closest_marker("integration"):
             item.add_marker(skip_no_db)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def patch_db_engine_nullpool():
+    """Swap the global async engine for a NullPool engine during integration tests.
+
+    asyncpg's connection pool attaches internal Futures to whichever event loop
+    first acquired the connection. Under pytest-asyncio each test can run in a
+    fresh loop, causing "Future attached to a different loop" on the second
+    request of test_register_duplicate_email (which triggers an IntegrityError
+    that leaves a connection in a dirty pool state).
+
+    NullPool creates a brand-new connection per request and closes it
+    immediately on release, so there is no pool state to carry over between
+    tests or between requests within the same test.
+    """
+    db_url = os.getenv("TEST_DATABASE_URL")
+    if not db_url:
+        yield
+        return
+
+    import app.db.session as db_session
+
+    test_engine = create_async_engine(db_url, poolclass=NullPool)
+    test_session_factory = async_sessionmaker(
+        test_engine, class_=AsyncSession, expire_on_commit=False
+    )
+
+    original_engine = db_session.engine
+    original_factory = db_session.AsyncSessionLocal
+
+    db_session.engine = test_engine
+    db_session.AsyncSessionLocal = test_session_factory
+
+    yield
+
+    db_session.engine = original_engine
+    db_session.AsyncSessionLocal = original_factory
