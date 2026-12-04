@@ -18,9 +18,15 @@ if not NODE_SECRET and ENVIRONMENT == "production":
     print("FATAL: STORAGE_NODE_SECRET must be set in production", file=sys.stderr)
     sys.exit(1)
 
-STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="ShardDrive Storage Node")
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    yield
+
+app = FastAPI(title="ShardDrive Storage Node", lifespan=lifespan)
 
 
 _HEX_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
