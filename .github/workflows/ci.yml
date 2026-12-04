@@ -44,6 +44,10 @@ jobs:
       STORAGE_NODES: '["http://localhost:8001","http://localhost:8002","http://localhost:8003"]'
       ENABLE_TELEMETRY: "false"
 
+    defaults:
+      run:
+        working-directory: backend
+
     steps:
       - uses: actions/checkout@v4
 
@@ -56,7 +60,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('requirements-dev.txt') }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements-dev.txt') }}
 
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
@@ -65,13 +69,14 @@ jobs:
         run: alembic upgrade head
 
       - name: Run unit tests
-        run: pytest tests/unit -v --override-ini="addopts=-v"
+        run: pytest tests/unit -v --override-ini="addopts=-v --cov=app --cov-report=term-missing --cov-report=xml"
 
       - name: Run integration tests
-        run: pytest tests/integration -v --override-ini="addopts=-v" -m "not requires_kafka"
+        run: pytest tests/integration -v --override-ini="addopts=-v --cov=app --cov-append --cov-report=term-missing --cov-report=xml" -m "not requires_kafka"
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
         if: always()
         with:
-          files: coverage.xml
+          files: backend/coverage.xml
+          fail_ci_if_error: false
